@@ -41,7 +41,7 @@ export class Deck extends CardCollection {
     }
 
     drawXCards(number : number):Card[]{    
-        if (this.cards.length < number) throw new Error("Not enough cards in the deck");
+        if (this.cards.length < number) throw new Error("Not enough cards.");
         return this.cards.splice(0, number);
     }
 }
@@ -59,14 +59,14 @@ export class Crapette extends CardCollection{
     enemyAddCard(card: Card):void{
         let topCard:Card|null = this.getTopCardValue()
         if (topCard === null){
-            throw new Error("Cannot put this card here")
+            throw new Error("That move isn't allowed.")
         }
 
         if (topCard.symbol === card.symbol && (topCard.value === card.value + 1 || topCard.value === card.value - 1)){
             this.cards.push(card)
         }
         else{
-            throw new Error("Cannot put this card here")
+            throw new Error("That move isn't allowed.")
         }
     }
 
@@ -80,7 +80,7 @@ export class Crapette extends CardCollection{
     playTopCard():Card{
         const topCard = this.cards.pop()
         if (!topCard){
-            throw new Error("there is no card in the crapette");
+            throw new Error("Your Crapette pile is empty.")
         }
         return topCard
     }
@@ -117,14 +117,14 @@ export class Bin extends CardCollection{
     enemyAddCard(card: Card):void{
         let topCard:Card|null = this.getTopCardValue()
         if (topCard === null){
-            throw new Error("Cannot put this card here")
+            throw new Error("That move isn't allowed.")
         }
         else{
             if (topCard.symbol === card.symbol && (topCard.value === card.value + 1 || topCard.value === card.value - 1)){
                 this.cards.push(card)
             }
             else{
-                throw new Error("Cannot put this card here")
+                throw new Error("That move isn't allowed.")
             }
         }
     }
@@ -142,11 +142,11 @@ export class Bin extends CardCollection{
 
     playTopCard():Card{
         if (this.played === true){
-            throw new Error("bin already played");
+            throw new Error("You've already discarded this turn.")
         }
         const topCard = this.cards.pop()
         if (!topCard){
-            throw new Error("there is no card in the bin");
+            throw new Error("Your discard pile is empty.")
         }
         this.played = true
         return topCard
@@ -182,11 +182,11 @@ export class Draw extends CardCollection{
 
     playTopCard():Card{
         if (this.shown === false){
-            throw new Error("card not shown yet...");
+            throw new Error("Reveal the card first.")
         }
         const topCard = this.cards.pop()
         if (!topCard){
-            throw new Error("there is no card in the draw");
+            throw new Error("Your draw pile is empty.")
         }
         return topCard
     }
@@ -242,7 +242,7 @@ export class AcePile extends CardCollection{
                 this.cards.push(card)
             }
             else{
-                throw new Error("Cannot put this card here")
+                throw new Error("That move isn't allowed.")
             }
         }
 
@@ -283,7 +283,7 @@ export class BoardPile extends CardCollection{
                 this.cards.push(card)
             }
             else{
-                throw new Error("Cannot put this card here")
+                throw new Error("That move isn't allowed.")
             }
         }
     }
@@ -298,7 +298,7 @@ export class BoardPile extends CardCollection{
     playTopCard():Card{
         const topCard = this.cards.pop()
         if (!topCard){
-            throw new Error("there is no card in the stack");
+            throw new Error("That pile is empty.")
         }
         return topCard
     }

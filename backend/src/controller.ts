@@ -26,228 +26,235 @@ app.get('/', (req,res)=>{
   res.sendFile(path.join(distPath, 'index.html'))
 })
 
-const players = new Map();
-let game: GameData | null = null;
-const disconnectionTimer = new Map();
+
+interface PlayerData {
+  pseudo: string;
+  socketId: string;
+}
+
+interface GameSession {
+  code: string;
+  isPrivate: boolean;
+  players: Map<string, PlayerData>;
+  game: GameData | null;
+  disconnectionTimers: Map<string, NodeJS.Timeout>;
+}
+
+const activeGames = new Map<string, GameSession>();
+
+const makeSessionId = () =>
+  Math.random().toString(36).substring(2, 12);
+
+const makeRoomCode = () => {
+  let code = "";
+  do {
+    code = Math.random().toString(36).substring(2, 8).toUpperCase();
+  } while (activeGames.has(code));
+  return code;
+};
 
 io.on("connection", (socket) => {
-  let sessionId = socket.handshake.auth.sessionId;
-  const pseudo = socket.handshake.auth.pseudo;
+  let sessionId = String(socket.handshake.auth.sessionId || "");
+  const pseudo = String(socket.handshake.auth.pseudo || "Joueur");
+  let currentRoomCode: string | null = null;
 
-  console.log("recieved connection information : ");
-  console.log("sessionId : ", sessionId);
-  console.log("pseudo :", pseudo);
-  
-    const sendGameState = () => {
-    console.log("send state");
+  if (!sessionId) {
+    sessionId = makeSessionId();
+  }
+  socket.data.sessionId = sessionId;
+  socket.emit("session", { sessionId });
 
-    const inGamePlayers = Array.from(players);
-    const id1 = inGamePlayers[0][0];
-    const data1 = inGamePlayers[0][1];
+  const getCurrentRoom = () =>
+    currentRoomCode ? activeGames.get(currentRoomCode) : undefined;
 
-    const id2 = inGamePlayers[1][0];
-    const data2 = inGamePlayers[1][1];
-
-    io.to(data1.socketId).emit("updateBoard", game?.getGameState(id1));
-    io.to(data2.socketId).emit("updateBoard", game?.getGameState(id2));
+  const sendGameState = (room: GameSession) => {
+    if (!room.game) return;
+    const entries = Array.from(room.players.entries());
+    entries.forEach(([id, player], index) => {
+      io.to(player.socketId).emit("updateBoard", room.game?.getGameState(index + 1));
+    });
   };
 
-  const gameWon = () => {
-    const won = game?.getStatus();
-    if (won === "won") {
-      const winnerId = game?.getWinnerId();
-      if (winnerId === null) {
-        throw new Error(
-          "Uh, its not normal... No winner id even if someone won the game...",
-        );
-      }
-      const timerId = setTimeout(() => {}, 1000);
-      const inGamePlayers = Array.from(players);
-      const id1 = inGamePlayers[0][0];
-      const data1 = inGamePlayers[0][1];
+  const startGame = (room: GameSession) => {
+    if (room.game || room.players.size !== 2) return;
+    const [entry1, entry2] = Array.from(room.players.entries());
+    const [id1, data1] = entry1;
+    const [id2, data2] = entry2;
+    room.game = new GameData(1, data1.pseudo, 2, data2.pseudo);
+    sendGameState(room);
+  };
 
-      const id2 = inGamePlayers[1][0];
-      const data2 = inGamePlayers[1][1];
+  const endGame = (room: GameSession, winnerId: number) => {
+    const [id1, data1] = Array.from(room.players.entries())[0];
+    const [id2, data2] = Array.from(room.players.entries())[1];
 
-      if (winnerId === id1) {
-        io.to(data1.socketId).emit("won");
-        io.to(data2.socketId).emit("lost");
-      } else {
-        io.to(data2.socketId).emit("won");
-        io.to(data1.socketId).emit("lost");
+    io.to(winnerId === 1 ? data1.socketId : data2.socketId).emit("won");
+    io.to(winnerId === 1 ? data2.socketId : data1.socketId).emit("lost");
+    activeGames.delete(room.code);
+  };
+
+  const addPlayer = (room: GameSession) => {
+    const existing = room.players.get(sessionId);
+    if (existing) {
+      if (room.disconnectionTimers.has(sessionId)) {
+        clearTimeout(room.disconnectionTimers.get(sessionId));
+        room.disconnectionTimers.delete(sessionId);
       }
-      game = null;
-      players.clear();
+      existing.socketId = socket.id;
+      existing.pseudo = pseudo;
+    } else {
+      if (room.players.size >= 2) {
+        socket.emit("roomFull");
+        return false;
+      }
+      room.players.set(sessionId, { pseudo, socketId: socket.id });
     }
+    currentRoomCode = room.code;
+    socket.data.roomCode = room.code;
+
+    if (room.game) {
+      const entries = Array.from(room.players.keys());
+      const playerNumber = entries.indexOf(sessionId) + 1;
+      socket.emit("updateBoard", room.game.getGameState(playerNumber));
+    } else if (room.players.size === 1) {
+      socket.emit("wait", { roomCode: room.code, isPrivate: room.isPrivate });
+    } else {
+      startGame(room);
+    }
+    return true;
   };
 
-  if (!sessionId && players.size >= 2) {
-    socket.emit("roomFull", { message: "the room is full..." });
-    socket.disconnect();
-    return;
-  }
+  socket.on("joinRandom", () => {
+    let room = Array.from(activeGames.values()).find(
+      (candidate) => !candidate.isPrivate && candidate.players.size === 1 && !candidate.game,
+    );
+    if (!room) {
+      room = {
+        code: makeRoomCode(),
+        isPrivate: false,
+        players: new Map(),
+        game: null,
+        disconnectionTimers: new Map(),
+      };
+      activeGames.set(room.code, room);
+    }
+    addPlayer(room);
+  });
 
-  if (sessionId && !players.has(sessionId)){
-    socket.emit('sessionExpired')
-    return;
-  }
+  socket.on("createPrivate", () => {
+    const code = makeRoomCode();
+    const room: GameSession = {
+      code,
+      isPrivate: true,
+      players: new Map(),
+      game: null,
+      disconnectionTimers: new Map(),
+    };
+    activeGames.set(code, room);
+    addPlayer(room);
+  });
 
-  if (!sessionId || !players.has(sessionId)) {
-    sessionId = Math.random().toString(36).substring(2, 10);
-    socket.emit("session", { sessionId : sessionId });
-    players.set(sessionId, { pseudo: pseudo, socketId: socket.id });
-    console.log(`player 1 added : ${pseudo}`);
-  } else {
-    const existingPlayer = players.get(sessionId);
-
-    if (!existingPlayer) {
-      console.log(`player ${sessionId} does not exist`);
-      socket.emit("sessionExpired");
+  socket.on("joinPrivate", (data: { code?: string }) => {
+    const code = String(data?.code || "").trim().toUpperCase();
+    const room = activeGames.get(code);
+    if (!room || !room.isPrivate) {
+      socket.emit("roomNotFound");
       return;
     }
-    if (disconnectionTimer.has(sessionId)) {
-      clearTimeout(disconnectionTimer.get(sessionId));
-      disconnectionTimer.delete(sessionId);
-      console.log(`reset timer:  ${sessionId}`);
-    }
-    existingPlayer.socketId = socket.id;
-    if (game) {
-      socket.emit("updateBoard", game.getGameState(sessionId));
-    } else {
-      socket.emit("sessionExpired");
-    }
-  }
+    addPlayer(room);
+  });
 
-  socket.data.sessionId = sessionId;
-  if (players.size === 1) {
-    socket.emit("wait");
-  } else if (players.size === 2) {
-    if (!game) {
-      console.log(Array.from(players));
-
-      const inGamePlayers = Array.from(players);
-      const id1 = inGamePlayers[0][0];
-      const data1 = inGamePlayers[0][1];
-
-      console.log(data1);
-
-      const id2 = inGamePlayers[1][0];
-      const data2 = inGamePlayers[1][1];
-      console.log(data2);
-
-      console.log(`Begining of the game : ${data1.pseudo} VS ${data2.pseudo}`);
-
-      game = new GameData(
-        id1,
-        data1.pseudo,
-        id2,
-        data2.pseudo,
-      );
-
-      io.to(data1.socketId).emit("updateBoard", game.getGameState(id1));
-      io.to(data2.socketId).emit("updateBoard", game.getGameState(id2));
-    } else {
-      try {
-        const inGamePlayers = Array.from(players);
-        const data1 = inGamePlayers[0][1];
-        const data2 = inGamePlayers[1][1];
-        console.log(`Here we go again : ${data1.pseudo} VS ${data2.pseudo}`);
-        sendGameState();
-      } catch (e) {
-        socket.emit("moveError", { message: (e as Error).message });
-      }
-    }
-  }
+  socket.on("leaveRoom", () => {
+    const room = getCurrentRoom();
+    if (!room) return;
+    if (room.game) return;
+    room.players.delete(sessionId);
+    if (room.players.size === 0) activeGames.delete(room.code);
+    currentRoomCode = null;
+  });
 
   socket.on("playCard", (playRequest: PlayRequest) => {
+    const room = getCurrentRoom();
+    if (!room?.game) return;
     try {
-      console.log("play request recieved");
-      game?.play(sessionId, playRequest.origin, playRequest.destination);
-      sendGameState();
-      gameWon();
+      const playerNumber = Array.from(room.players.keys()).indexOf(sessionId) + 1;
+      room.game.play(playerNumber, playRequest.origin, playRequest.destination);
+      sendGameState(room);
+      if (room.game.getStatus() === "won") {
+        const winnerId = room.game.getWinnerId();
+        if (winnerId !== null) endGame(room, winnerId);
+      }
     } catch (e) {
       socket.emit("moveError", { message: (e as Error).message });
     }
   });
 
-  socket.on("crapette" ,() => {
+  socket.on("crapette", () => {
+    const room = getCurrentRoom();
+    if (!room?.game) return;
     try {
-      const saidCrapette = sessionId;
-      let theOtherOne
-
+      let otherId: string | null = null;
       let missed = false;
-      for (const id of players.keys()) {
-        if (id !== saidCrapette) {
-          theOtherOne = id
-          missed = game?.hasMissedCrapette(id) ?? false;
+      for (const id of room.players.keys()) {
+        if (id !== sessionId) {
+          otherId = id;
+          const playerNumber = Array.from(room.players.keys()).indexOf(id) + 1;
+          missed = room.game.hasMissedCrapette(playerNumber);
         }
       }
-      if (missed){
-        game?.setGameAfterCrapette()
-        io.to(players.get(theOtherOne).socketId).emit("missedCrapette");
+      if (missed && otherId) {
+        room.game.setGameAfterCrapette();
+        io.to(room.players.get(otherId)?.socketId || "").emit("missedCrapette");
+      } else {
+        socket.emit("didntMissedCrapette");
       }
-      else{
-        io.to(players.get(saidCrapette).socketId).emit("didntMissedCrapette");
-      }
-      sendGameState()
-
-      console.log("result: ", missed);
-      
+      sendGameState(room);
     } catch (e) {
       socket.emit("moveError", { message: (e as Error).message });
     }
-  })
+  });
 
   socket.on("revealDraw", () => {
+    const room = getCurrentRoom();
+    if (!room?.game) return;
     try {
-      console.log("reveal draw request recieved");
-      game?.showDraw(sessionId);
-      sendGameState();
+      const playerNumber = Array.from(room.players.keys()).indexOf(sessionId) + 1;
+      room.game.showDraw(playerNumber);
+      sendGameState(room);
     } catch (e) {
       socket.emit("moveError", { message: (e as Error).message });
     }
   });
 
   socket.on("disconnect", () => {
-    const id = socket.data.sessionId;
-    const socketId = socket.id
+    const room = getCurrentRoom();
+    if (!room) return;
+    const player = room.players.get(sessionId);
+    if (!player || socket.id !== player.socketId) return;
 
-    console.log(`player disconnected : ${id}`);
-
-    if (disconnectionTimer.has(id)) {
-      clearTimeout(disconnectionTimer.get(id));
-      console.log(`Ancien minuteur annulé pour ${id}`);
+    if (!room.game) {
+      room.players.delete(sessionId);
+      if (room.players.size === 0) activeGames.delete(room.code);
+      return;
     }
 
-    const playerData = players.get(sessionId)
-    if (playerData && socketId !== playerData.socketId){
-      console.log("ignore disconnection, wrong socket");
-      return     
-    }
-
-    if (!game) {
-      players.delete(id);
-      return
+    if (room.disconnectionTimers.has(sessionId)) {
+      clearTimeout(room.disconnectionTimers.get(sessionId));
     }
     const timer = setTimeout(() => {
-      disconnectionTimer.delete(id);
-
-      if (!players.has(id)) return;
-
-      if (players.size === 2) {
-        const inGamePlayers = Array.from(players);
-        const [id1, data1] = inGamePlayers[0];
-        const [id2, data2] = inGamePlayers[1];
-
-        if (id === id1) io.to(data2.socketId).emit("wonByDefault");
-        else if (id === id2) io.to(data1.socketId).emit("wonByDefault");
+      room.disconnectionTimers.delete(sessionId);
+      if (!room.players.has(sessionId)) return;
+      const entries = Array.from(room.players.entries());
+      if (entries.length === 2) {
+        const [id1, data1] = entries[0];
+        const [id2, data2] = entries[1];
+        if (sessionId === id1) io.to(data2.socketId).emit("wonByDefault");
+        else if (sessionId === id2) io.to(data1.socketId).emit("wonByDefault");
       }
-
-      game = null;
-      players.clear();
-      console.log(`${id} abandonned`);
+      room.players.clear();
+      activeGames.delete(room.code);
     }, 60000);
-    disconnectionTimer.set(id, timer);
+    room.disconnectionTimers.set(sessionId, timer);
   });
 });
 

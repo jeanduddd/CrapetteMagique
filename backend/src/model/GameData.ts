@@ -96,10 +96,10 @@ export class GameData{
     showDraw(playerId: number){
         if (playerId !== this.playersTurns[0]){
             if (!this.playersTurns.includes(playerId)){
-                throw new Error("This player doesn't exists")
+                throw new Error("Player not found.")
             }
             else{
-                throw new Error(`Its not your turn`)
+                throw new Error("It's not your turn.")
             }
         }
         this.players[this.playersTurns[0]].switchDraw()
@@ -160,7 +160,7 @@ export class GameData{
 
     getGameState(playerId: number): GameState{
         if (!this.playersTurns.includes(playerId)){
-                throw new Error("This player doesn't exists")
+                throw new Error("Player not found.")
         }
         const enemyId = this.playersTurns.filter(id => id !== playerId)[0]
 
@@ -170,7 +170,6 @@ export class GameData{
         const myTurn: boolean = playerId === this.playersTurns[0]
         const myDrawShown: boolean | null  = this.players[playerId].getDrawShown()
         const enemyDrawShown: boolean | null  = this.players[enemyId].getDrawShown()
-        const canSayCrapette: boolean = !myTurn && !this.players[playerId].getAlreadySaidCrapette() && enemyDrawShown !== null && enemyDrawShown
         
         //my cards
         const drawCard: Card|null = this.getTopCard(this.instanciateLocation("DRAW",null),playerId)
@@ -205,6 +204,8 @@ export class GameData{
             cardNumber: enemyBinCard === null ? 0 : 1,
             cards: this.safelyToCardDataArray(enemyBinCard)
         }
+
+        const canSayCrapette: boolean = !myTurn && !this.players[playerId].getAlreadySaidCrapette() && enemyDrawShown !== null && enemyDrawShown && enemyCrapetteCard != null
 
         //board
         const acesPiles = this.getAcePiles()
@@ -246,7 +247,7 @@ export class GameData{
                 break;
             default:
                 console.log(location);
-                throw new Error("This location doesn't exist...")       
+                throw new Error("Invalid card location.")
         }
         return card
     }
@@ -266,7 +267,7 @@ export class GameData{
                 if (pileId !== null) state.gameBoard.addOnTop(card, location.zone, pileId)
                 break;
             default:
-                throw new Error("This location doesn't exist...")
+                throw new Error("Invalid card location.")
         }
     }
 
@@ -282,9 +283,9 @@ export class GameData{
                 if (pileId !== null) return state.gameBoard.playTopValue(location.zone, pileId)
                 break;
             default:
-                throw new Error("This location doesn't exist...")
+                throw new Error("Invalid card location.")
         }
-        throw new Error("Illegal Move")
+        throw new Error("That move isn't allowed.")
     }
 
     initTurn(){
@@ -296,46 +297,46 @@ export class GameData{
         const destVal = Number(destinationCard?.value);
         const cardVal = Number(card.value);
         if (destination.zone === "DRAW"){
-            throw new Error("Cannot place a card there")
+            throw new Error("You can't play there.")
         }
         if (destination.zone === "ACE"){
             if (destinationCard !== null){
                 if (destinationCard.symbol !== card.symbol || destVal !== (cardVal - 1)){
-                    throw new Error("Must be the next card of this symbol")
+                    throw new Error("Build the pile in suit order.")
                 }
             }
             else{
                 if (cardVal != 1){
-                    throw new Error("Must be an ace in an empty ace spot")
+                    throw new Error("Only an Ace can start an empty pile.")
                 }
             }
         }
 
         if (destination.zone === "BOARD" && destinationCard !== null){
             if (destVal !== (cardVal + 1)){
-                throw new Error("Must be one value lower")
+                throw new Error("Place a card one rank lower.")
             }
             if ((["club", "spade"].includes(destinationCard.symbol) && ["club", "spade"].includes(card.symbol) || (["heart", "diamond"].includes(destinationCard.symbol) && ["heart", "diamond"].includes(card.symbol)))){
-                throw new Error("Must alternate the colors")
+                throw new Error("Alternate red and black cards.")
             }
         }
         if (destination.zone === "BIN"){
             if (destinationCard?.symbol !== card.symbol || (destVal !== (cardVal + 1) && destVal !== (cardVal - 1))){
-                throw new Error("Must be the same symbol and neighbour value")
+                throw new Error("Match the suit and adjacent rank.")
             }
         }
         if (destination.zone === "CRAPETTE"){
             if (destinationCard?.symbol !== card.symbol || (destVal !== (cardVal + 1) && destVal !== (cardVal - 1))){
-                throw new Error("Must be the same symbol and neighbour value")
+                throw new Error("Match the suit and adjacent rank.")
             }
         }
     }
     
     hasMissedCrapette(playerId: number):boolean {
 
-        if (playerId !== this.playersTurns[0]) throw new Error("Can't say crapette... You're playing")
+        if (playerId !== this.playersTurns[0]) throw new Error("You can't call Crapette on your turn.")
         const drawShown = this.players[playerId].getDrawShown()
-        if (drawShown === null || drawShown === false) throw new Error("Can't say crapette, draw not shown")
+        if (drawShown === null || drawShown === false) throw new Error("Your opponent must reveal a card first.")
 
         this.players[this.playersTurns[1]].setAlreadySaidCrapette(true)
         
@@ -499,20 +500,20 @@ export class GameData{
     play(playerId: number, origin: Location, destination: Location){
         if (playerId !== this.playersTurns[0]){
             if (!this.playersTurns.includes(playerId)){
-                throw new Error("This player doesn't exists")
+                throw new Error("Player not found.")
             }
             else{
-                throw new Error(`Its not your turn`)
+                throw new Error("It's not your turn.")
             }
         }
         // if (origin.zone === "THROW"){
         //     throw new Error("Illegal Move")
         // }
         if (origin.zone !== "DRAW" && destination.zone === "THROW"){
-            throw new Error('You can only throw your draw')
+            throw new Error("Only the revealed card can be discarded.")
         }
         if (origin.zone === "ACE" ){
-            throw new Error("Cannot play a card from an ace spot")
+            throw new Error("Cards in foundation piles can't be moved.")
         }
         // if (destination.zone === "DRAW"){
         //     throw new Error('Illegal move')
@@ -524,7 +525,7 @@ export class GameData{
         const originCard = this.getTopCard(origin, currentPlayerId)
         console.log("ON REGARDE LA CARTE DE: ", this.getPlayerName(currentPlayerId));
         if (originCard === null){
-            throw new Error("No origin to play ?")
+            throw new Error("No card to move.")
         }
 
         // console.log("dest", destination);

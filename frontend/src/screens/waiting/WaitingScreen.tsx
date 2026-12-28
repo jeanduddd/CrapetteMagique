@@ -3,7 +3,7 @@ import styles from "./style/waitingScreenStyle";
 import type { WaitingScreenProps } from "./properties/waitingScreenProps";
 import { useWindowSize } from "../../screenSize";
 
-const WaitingScreen = ({ handleCancel }: WaitingScreenProps) => {
+const WaitingScreen = ({ handleCancel, roomCode }: WaitingScreenProps) => {
   const [width, height] = useWindowSize();
 
   const TitleFontSize = Math.min(height, width) * 0.06;
@@ -18,6 +18,11 @@ const WaitingScreen = ({ handleCancel }: WaitingScreenProps) => {
       </div>
       <div style={styles.menu}>
         <h1 style={{...styles.title, fontSize: TitleFontSize}}>Waiting for an apponent...</h1>
+        {roomCode && (
+          <h2 style={{...styles.title, fontSize: TitleFontSize * 0.7}}>
+            Room Code : {roomCode}
+          </h2>
+        )}
         <svg
           className="loader"
           width={10}

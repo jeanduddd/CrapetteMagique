@@ -4,12 +4,23 @@ import type { MenuProps } from "./properties/menuProps"
 import styles from "./style/menuScreenStyle"
 import '../../index.css'
 import { useWindowSize } from "../../screenSize"
+import { useState } from "react"
 
-const MenuScreen = ({name, handleNameChange, handleClick}: MenuProps ) => {
+const MenuScreen = ({
+    name,
+    handleNameChange,
+    handleRandomClick,
+    handleCreatePrivateClick,
+    handleJoinPrivateClick,
+}: MenuProps ) => {
 
     const [width, height] = useWindowSize();
+    const [roomCode, setRoomCode] = useState("");
     
     const titleFontSize = Math.min(height, width) * 0.07
+    const controlFontSize = Math.min(Math.min(height, width) * 0.04, 14)
+    const roomInputWidth = Math.min(Math.max(width * 0.20, 120), 180)
+    //const controlPadding = Math.min(Math.max(width * 0.008, 6), 10)
     
 
     const fallingCards = [
@@ -54,7 +65,31 @@ const MenuScreen = ({name, handleNameChange, handleClick}: MenuProps ) => {
                 <h1 style={{...styles.title, fontSize: titleFontSize}}>Crapette Magique</h1>
                 <div style={styles.form}>
                     <NameField name={name} handleNameChange={handleNameChange}></NameField>
-                    <JoinGameButton handleClick={handleClick}></JoinGameButton>
+                    <JoinGameButton handleClick={handleRandomClick}></JoinGameButton>
+                    <button
+                        style={{ fontSize: controlFontSize}}
+                        onClick={handleCreatePrivateClick}
+                    >
+                        Create a private room
+                    </button>
+                    <div style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap", justifyContent: "center" }}>
+                        <input
+                            value={roomCode}
+                            onChange={(event) => setRoomCode(event.target.value.toUpperCase())}
+                            placeholder="Room code"
+                            maxLength={6}
+                            style={{
+                                fontSize: controlFontSize,
+                                width: `${roomInputWidth}px`,
+                            }}
+                        />
+                        <button
+                            style={{ fontSize: controlFontSize }}
+                            onClick={() => handleJoinPrivateClick(roomCode)}
+                        >
+                            Join a room
+                        </button>
+                    </div>
                 </div>
             </div>
         </div>

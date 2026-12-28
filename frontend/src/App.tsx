@@ -25,6 +25,9 @@ export default function App() {
   );
 
   const [gameState, setGameState] = useState<GameState | null>(null);
+  const [roomCode, setRoomCode] = useState<string | null>(
+    sessionStorage.getItem("roomCode"),
+  );
 
   const [view, setView] = useState<
     "MENU" | "WAITING" | "GAME" | "FULL" | "WON" | "LOST" | "DEFAULT"
@@ -36,9 +39,21 @@ export default function App() {
     sessionStorage.getItem("playerId"),
   );
 
-  const connectToServer = (playerID: string | null, playerName: string) => {
+  const connectToServer = (
+    playerID: string | null,
+    playerName: string,
+    action: "joinRandom" | "createPrivate" | "joinPrivate",
+    code?: string,
+  ) => {
     sessionStorage.setItem("pseudo", playerName);
     socket.auth = { sessionId: playerID, pseudo: playerName };
+    socket.once("connect", () => {
+      if (action === "joinPrivate") {
+        socket.emit("joinPrivate", { code });
+      } else {
+        socket.emit(action);
+      }
+    });
     socket.connect();
   };
 
@@ -61,6 +76,13 @@ export default function App() {
     if (playerId && !socket.connected) {
       socket.auth = { sessionId: playerId, pseudo: name };
       socket.connect();
+      const savedRoomCode = sessionStorage.getItem("roomCode");
+      const savedRoomMode = sessionStorage.getItem("roomMode");
+      if (savedRoomCode && savedRoomMode === "private") {
+        socket.once("connect", () => {
+          socket.emit("joinPrivate", { code: savedRoomCode });
+        });
+      }
     }
 
     socket.on("session", (donnees) => {
@@ -74,7 +96,14 @@ export default function App() {
       };
     });
 
-    socket.on("wait", () => {
+    socket.on("wait", (data: { roomCode: string; isPrivate: boolean }) => {
+      if (data.isPrivate) {
+        sessionStorage.setItem("roomCode", data.roomCode);
+      } else {
+        sessionStorage.removeItem("roomCode");
+      }
+      sessionStorage.setItem("roomMode", data.isPrivate ? "private" : "random");
+      setRoomCode(data.isPrivate ? data.roomCode : null);
       setView("WAITING");
     });
 
@@ -90,10 +119,21 @@ export default function App() {
       socket?.disconnect();
       sessionStorage.removeItem("playerId");
       setPlayerId(null);
+      sessionStorage.removeItem("roomCode");
+      sessionStorage.removeItem("roomMode");
+      setRoomCode(null);
+    });
+
+    socket.on("roomNotFound", () => {
+      triggerError("Room not found.");
+      socket.disconnect();
+      sessionStorage.removeItem("roomCode");
+      setRoomCode(null);
+      setView("MENU");
     });
 
     socket.on("sessionExpired", () => {
-      triggerError("Your session has expired");
+      triggerError("Session expired. Please reconnect.");
       socket?.disconnect();
       sessionStorage.removeItem("playerId");
       setPlayerId(null);
@@ -109,24 +149,33 @@ export default function App() {
       setView("WON");
       socket?.disconnect();
       sessionStorage.removeItem("playerId");
+      sessionStorage.removeItem("roomCode");
+      sessionStorage.removeItem("roomMode");
       setName("");
       setPlayerId(null);
+      setRoomCode(null);
     });
 
     socket.on("lost", () => {
       setView("LOST");
       socket?.disconnect();
       sessionStorage.removeItem("playerId");
+      sessionStorage.removeItem("roomCode");
+      sessionStorage.removeItem("roomMode");
       setName("");
       setPlayerId(null);
+      setRoomCode(null);
     });
 
     socket.on("wonByDefault", () => {
       setView("DEFAULT");
       socket?.disconnect();
       sessionStorage.removeItem("playerId");
+      sessionStorage.removeItem("roomCode");
+      sessionStorage.removeItem("roomMode");
       setName("");
       setPlayerId(null);
+      setRoomCode(null);
     });
 
     socket.on("missedCrapette", () => {
@@ -134,7 +183,7 @@ export default function App() {
     });
 
     socket.on("didntMissedCrapette", () => {
-      triggerError("You called crapette wrongly");
+      triggerError("No fault to call.");
     });
 
     return () => {
@@ -142,6 +191,7 @@ export default function App() {
       socket.off("wait");
       socket.off("updateBoard");
       socket.off("roomFull");
+      socket.off("roomNotFound");
       socket.off("sessionExpired");
       socket.off("moveError");
       socket.off("won");
@@ -210,18 +260,52 @@ export default function App() {
     };
   }, [crapetteMagiqueVisible]);
 
-  const handleClicPlay = () => {
+  const validateName = () => {
     if (name?.trim() === "" || name === null)
-      return triggerError("You must choose a name...");
+      return false;
+    return true;
+  };
+
+  const handleRandomPlay = () => {
+    if (!validateName() || name === null) {
+      triggerError("Please enter your name.");
+      return;
+    }
     setView("WAITING");
-    connectToServer(playerId, name);
+    sessionStorage.removeItem("roomCode");
+    setRoomCode(null);
+    connectToServer(playerId, name, "joinRandom");
+  };
+
+  const handleCreatePrivate = () => {
+    if (!validateName() || name === null) {
+      triggerError("Please enter your name.");
+      return;
+    }
+    setView("WAITING");
+    sessionStorage.removeItem("roomCode");
+    setRoomCode(null);
+    connectToServer(playerId, name, "createPrivate");
+  };
+
+  const handleJoinPrivate = (code: string) => {
+    if (!validateName() || name === null) {
+      triggerError("Please enter your name.");
+      return;
+    }
+    if (!code.trim()) {
+      triggerError("Enter a room code.");
+      return;
+    }
+    setView("WAITING");
+    connectToServer(playerId, name, "joinPrivate", code.trim().toUpperCase());
   };
 
   const backToMenuAndDisconnect = () => {
-    if (socket) {
-      socket.disconnect();
-    }
+    socket.emit("leaveRoom");
     socket.disconnect();
+    sessionStorage.removeItem("roomCode");
+    setRoomCode(null);
     setView("MENU");
   };
 
@@ -307,11 +391,16 @@ export default function App() {
         <MenuScreen
           name={name ?? ""}
           handleNameChange={setName}
-          handleClick={handleClicPlay}
+          handleRandomClick={handleRandomPlay}
+          handleCreatePrivateClick={handleCreatePrivate}
+          handleJoinPrivateClick={handleJoinPrivate}
         ></MenuScreen>
       )}
       {view === "WAITING" && (
-        <WaitingScreen handleCancel={backToMenuAndDisconnect}></WaitingScreen>
+        <WaitingScreen
+          handleCancel={backToMenuAndDisconnect}
+          roomCode={roomCode}
+        ></WaitingScreen>
       )}
       {view === "FULL" && (
         <FullRoomScreen backToMenu={backToMenuAndDisconnect}></FullRoomScreen>
