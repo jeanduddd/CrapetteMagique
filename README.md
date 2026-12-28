@@ -34,8 +34,8 @@ L'adversaire peut alors appuyer sur le bouton "CRAPETTE !". Si la faute est avé
 Si la personne se trompe, elle n'a plus la possibilité de dire souligner l'erreur.
 
 ## Fonctionnalités
-- **Matchmaking (Actuel) :** Recherche d'adversaire aléatoire avec une seule partie gérée à la fois.
-- **Multijoueur par salons (À venir) :** Lancement de plusieurs parties en simultané grâce à un système de code secret (room code).
+- **Matchmaking :** Recherche d'adversaire aléatoire avec une seule partie gérée à la fois.
+- **Multijoueur par salons :** Lancement de plusieurs parties en simultané grâce à un système de code secret (room code).
 - **Mode Solo (À venir) :** Affrontez un bot dans le navigateur.
 
 ## Crédits & Ressources
@@ -50,7 +50,7 @@ Ce projet suit l'architecture **MVC (Modèle-Vue-Contrôleur)** :
 
 ### Détails techniques :
 - **Interaction fluide** : Système de Drag&Drop pour jouer les cartes.
-- **Gestion des sessions** : Reconnexion automatique au serveur en cas de rafraîchissement de la page via `SessionStorage`.
+- **Gestion des sessions** : Reconnexion via `LocalStorage` après un rafraîchissement ou la fermeture d'un onglet. Une partie en cours reste récupérable pendant 60 secondes.
 - **Temps réel** : Synchronisation instantanée des actions et gestion des salons isolés.
 
 ### Stack Technique :
