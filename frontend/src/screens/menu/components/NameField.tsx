@@ -13,6 +13,7 @@ const NameField = ({ name, handleNameChange }: NameFieldProps) => {
             type="text" 
             placeholder="Enter your name..." 
             value={name}
+            maxLength={32}
             onChange={(e) => handleNameChange(e.target.value)}
         />
     );
