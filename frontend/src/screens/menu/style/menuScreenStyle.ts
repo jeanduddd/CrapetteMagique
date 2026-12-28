@@ -6,6 +6,8 @@ const styles = {
         width: '100vw',
         height: '100vh',
         overflow: 'hidden',
+        overscrollBehavior: 'none',
+        touchAction: 'none',
         display: 'flex',
         flexDirection: 'column',
         alignItems: 'center'
@@ -25,6 +27,8 @@ const styles = {
     },
     form: {
         display: 'flex',
+        flexDirection: 'column',
+        alignItems: 'center',
         gap: 10,
     }
 } as const

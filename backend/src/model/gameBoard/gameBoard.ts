@@ -10,7 +10,7 @@ export class GameBoard{
         this.aceSpots = Array.from({ length: 8 }, () => new AcePile())
         this.boardSpots = Array.from({ length: 8 }, () => new BoardPile())
         if (initCards.length !== 8 ){
-            throw new Error("not / to many cards to init the board")
+            throw new Error("The board needs exactly eight starting cards.")
         }
         for (let i = 0; i<initCards.length; i++){
             this.boardSpots[i].initialize(initCards[i])
@@ -31,22 +31,22 @@ export class GameBoard{
                 }
                 return card
             default:
-                throw new Error("Illegal Move")
+                throw new Error("That move isn't allowed.")
         }
     }
 
     playTopValue(name: ZoneName, id: number):Card{
         switch (name) {
             case "ACE":
-                throw new Error("cannot play from an Ace stack")
+                throw new Error("Cards in foundation piles can't be moved.")
             case "BOARD":
                 if (id <0 && id >=8){
-                    throw new Error("Illegal Move")
+                    throw new Error("That move isn't allowed.")
                 }
                 return this.boardSpots[id].playTopCard()
                 break;
             default:
-                throw new Error("Illegal Move")
+                throw new Error("That move isn't allowed.")
         }
     }
 
@@ -63,7 +63,7 @@ export class GameBoard{
                 }
                 break;
             default:
-                throw new Error("Illegal Move")
+                throw new Error("That move isn't allowed.")
         }
     }
 
