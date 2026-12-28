@@ -124,8 +124,27 @@ io.on("connection", (socket) => {
     return true;
   };
 
+  socket.on("rejoin", () => {
+    const room = Array.from(activeGames.values()).find((candidate) =>
+      candidate.players.has(sessionId),
+    );
+    if (!room) {
+      socket.emit("sessionExpired");
+      return;
+    }
+    addPlayer(room);
+  });
+
   socket.on("joinRandom", () => {
     let room = Array.from(activeGames.values()).find(
+      (candidate) => !candidate.isPrivate && candidate.players.has(sessionId),
+    );
+    if (room) {
+      addPlayer(room);
+      return;
+    }
+
+    room = Array.from(activeGames.values()).find(
       (candidate) => !candidate.isPrivate && candidate.players.size === 1 && !candidate.game,
     );
     if (!room) {
@@ -232,7 +251,7 @@ io.on("connection", (socket) => {
     const player = room.players.get(sessionId);
     if (!player || socket.id !== player.socketId) return;
 
-    if (!room.game) {
+    if (!room.game && !room.isPrivate) {
       room.players.delete(sessionId);
       if (room.players.size === 0) activeGames.delete(room.code);
       return;
@@ -244,15 +263,20 @@ io.on("connection", (socket) => {
     const timer = setTimeout(() => {
       room.disconnectionTimers.delete(sessionId);
       if (!room.players.has(sessionId)) return;
-      const entries = Array.from(room.players.entries());
-      if (entries.length === 2) {
-        const [id1, data1] = entries[0];
-        const [id2, data2] = entries[1];
-        if (sessionId === id1) io.to(data2.socketId).emit("wonByDefault");
-        else if (sessionId === id2) io.to(data1.socketId).emit("wonByDefault");
+      if (room.game) {
+        const entries = Array.from(room.players.entries());
+        if (entries.length === 2) {
+          const [id1, data1] = entries[0];
+          const [id2, data2] = entries[1];
+          if (sessionId === id1) io.to(data2.socketId).emit("wonByDefault");
+          else if (sessionId === id2) io.to(data1.socketId).emit("wonByDefault");
+        }
+        room.players.clear();
+        activeGames.delete(room.code);
+      } else {
+        room.players.delete(sessionId);
+        if (room.players.size === 0) activeGames.delete(room.code);
       }
-      room.players.clear();
-      activeGames.delete(room.code);
     }, 60000);
     room.disconnectionTimers.set(sessionId, timer);
   });

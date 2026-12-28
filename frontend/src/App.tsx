@@ -21,12 +21,12 @@ export default function App() {
   console.log(width, height);
 
   const [name, setName] = useState<string | null>(
-    sessionStorage.getItem("pseudo"),
+    localStorage.getItem("pseudo"),
   );
 
   const [gameState, setGameState] = useState<GameState | null>(null);
   const [roomCode, setRoomCode] = useState<string | null>(
-    sessionStorage.getItem("roomCode"),
+    localStorage.getItem("roomCode"),
   );
 
   const [view, setView] = useState<
@@ -36,7 +36,7 @@ export default function App() {
   });
 
   const [playerId, setPlayerId] = useState<null | string>(
-    sessionStorage.getItem("playerId"),
+    localStorage.getItem("playerId"),
   );
 
   const connectToServer = (
@@ -45,7 +45,13 @@ export default function App() {
     action: "joinRandom" | "createPrivate" | "joinPrivate",
     code?: string,
   ) => {
-    sessionStorage.setItem("pseudo", playerName);
+    localStorage.setItem("pseudo", playerName);
+    localStorage.setItem("roomMode", action === "joinRandom" ? "random" : "private");
+    if (action === "joinPrivate" && code) {
+      localStorage.setItem("roomCode", code);
+    } else {
+      localStorage.removeItem("roomCode");
+    }
     socket.auth = { sessionId: playerID, pseudo: playerName };
     socket.once("connect", () => {
       if (action === "joinPrivate") {
@@ -70,39 +76,33 @@ export default function App() {
   const [crapetteMagiqueVisible, setCrapetteMagiqueVisible] = useState(false);
 
   useEffect(() => {
-    const playerId = sessionStorage.getItem("playerId");
-    const name = sessionStorage.getItem("pseudo");
+    const playerId = localStorage.getItem("playerId");
+    const name = localStorage.getItem("pseudo");
 
     if (playerId && !socket.connected) {
       socket.auth = { sessionId: playerId, pseudo: name };
+      socket.once("connect", () => socket.emit("rejoin"));
       socket.connect();
-      const savedRoomCode = sessionStorage.getItem("roomCode");
-      const savedRoomMode = sessionStorage.getItem("roomMode");
-      if (savedRoomCode && savedRoomMode === "private") {
-        socket.once("connect", () => {
-          socket.emit("joinPrivate", { code: savedRoomCode });
-        });
-      }
     }
 
     socket.on("session", (donnees) => {
-      sessionStorage.setItem("playerId", donnees.sessionId);
+      localStorage.setItem("playerId", donnees.sessionId);
       setPlayerId(donnees.sessionId);
 
       socket.auth = {
         ...socket.auth,
         sessionId: donnees.sessionId,
-        pseudo: sessionStorage.getItem("pseudo") ?? name,
+        pseudo: localStorage.getItem("pseudo") ?? name,
       };
     });
 
     socket.on("wait", (data: { roomCode: string; isPrivate: boolean }) => {
       if (data.isPrivate) {
-        sessionStorage.setItem("roomCode", data.roomCode);
+        localStorage.setItem("roomCode", data.roomCode);
       } else {
-        sessionStorage.removeItem("roomCode");
+        localStorage.removeItem("roomCode");
       }
-      sessionStorage.setItem("roomMode", data.isPrivate ? "private" : "random");
+      localStorage.setItem("roomMode", data.isPrivate ? "private" : "random");
       setRoomCode(data.isPrivate ? data.roomCode : null);
       setView("WAITING");
     });
@@ -117,26 +117,32 @@ export default function App() {
     socket.on("roomFull", () => {
       setView("FULL");
       socket?.disconnect();
-      sessionStorage.removeItem("playerId");
+      localStorage.removeItem("playerId");
       setPlayerId(null);
-      sessionStorage.removeItem("roomCode");
-      sessionStorage.removeItem("roomMode");
+      localStorage.removeItem("roomCode");
+      localStorage.removeItem("roomMode");
       setRoomCode(null);
     });
 
     socket.on("roomNotFound", () => {
       triggerError("Room not found.");
       socket.disconnect();
-      sessionStorage.removeItem("roomCode");
+      localStorage.removeItem("roomCode");
+      localStorage.removeItem("roomMode");
+      localStorage.removeItem("playerId");
+      setPlayerId(null);
       setRoomCode(null);
       setView("MENU");
     });
 
     socket.on("sessionExpired", () => {
-      triggerError("Session expired. Please reconnect.");
+      triggerError("Session expired.");
       socket?.disconnect();
-      sessionStorage.removeItem("playerId");
+      localStorage.removeItem("playerId");
+      localStorage.removeItem("roomCode");
+      localStorage.removeItem("roomMode");
       setPlayerId(null);
+      setRoomCode(null);
       setView("MENU");
     });
 
@@ -148,10 +154,9 @@ export default function App() {
     socket.on("won", () => {
       setView("WON");
       socket?.disconnect();
-      sessionStorage.removeItem("playerId");
-      sessionStorage.removeItem("roomCode");
-      sessionStorage.removeItem("roomMode");
-      setName("");
+      localStorage.removeItem("playerId");
+      localStorage.removeItem("roomCode");
+      localStorage.removeItem("roomMode");
       setPlayerId(null);
       setRoomCode(null);
     });
@@ -159,10 +164,9 @@ export default function App() {
     socket.on("lost", () => {
       setView("LOST");
       socket?.disconnect();
-      sessionStorage.removeItem("playerId");
-      sessionStorage.removeItem("roomCode");
-      sessionStorage.removeItem("roomMode");
-      setName("");
+      localStorage.removeItem("playerId");
+      localStorage.removeItem("roomCode");
+      localStorage.removeItem("roomMode");
       setPlayerId(null);
       setRoomCode(null);
     });
@@ -170,10 +174,9 @@ export default function App() {
     socket.on("wonByDefault", () => {
       setView("DEFAULT");
       socket?.disconnect();
-      sessionStorage.removeItem("playerId");
-      sessionStorage.removeItem("roomCode");
-      sessionStorage.removeItem("roomMode");
-      setName("");
+      localStorage.removeItem("playerId");
+      localStorage.removeItem("roomCode");
+      localStorage.removeItem("roomMode");
       setPlayerId(null);
       setRoomCode(null);
     });
@@ -272,7 +275,7 @@ export default function App() {
       return;
     }
     setView("WAITING");
-    sessionStorage.removeItem("roomCode");
+    localStorage.removeItem("roomCode");
     setRoomCode(null);
     connectToServer(playerId, name, "joinRandom");
   };
@@ -283,7 +286,7 @@ export default function App() {
       return;
     }
     setView("WAITING");
-    sessionStorage.removeItem("roomCode");
+    localStorage.removeItem("roomCode");
     setRoomCode(null);
     connectToServer(playerId, name, "createPrivate");
   };
@@ -304,7 +307,10 @@ export default function App() {
   const backToMenuAndDisconnect = () => {
     socket.emit("leaveRoom");
     socket.disconnect();
-    sessionStorage.removeItem("roomCode");
+    localStorage.removeItem("playerId");
+    localStorage.removeItem("roomCode");
+    localStorage.removeItem("roomMode");
+    setPlayerId(null);
     setRoomCode(null);
     setView("MENU");
   };
